@@ -106,7 +106,7 @@ const WRAP_OVERRIDES_TABLE = 'wrap_overrides';
  * (e.g. `wordWrap`, which then falls back to its builtin per-file default)
  * from an explicitly stored value.
  */
-const SETTINGS_KEYS = new Set(['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight']);
+const SETTINGS_KEYS = new Set(['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight', 'extraEditableExtensions']);
 
 /** Keymap action ids the editor framework owns (spec §6; `gotoLine` v0.6.0). */
 const KEYMAP_ACTIONS = new Set(['save', 'saveAll', 'deleteLines', 'gotoLine']);
@@ -231,6 +231,22 @@ const INDENT_WIDTHS = new Set([2, 4, 8]);
 const RULER_COLUMN_MIN = 1;
 /** Highest accepted `rulerColumn` value — mirror of src/settings.js type table (0.14.0). */
 const RULER_COLUMN_MAX = 999;
+/** One `extraEditableExtensions` token — mirror of src/settings.js `EXTENSION_TOKEN_RE`. */
+const EXTENSION_TOKEN_RE = /^[a-z0-9][a-z0-9_+-]{0,31}$/;
+/** Longest `extraEditableExtensions` string — mirror of src/settings.js. */
+const EXTRA_EXTENSIONS_MAX_LENGTH = 4000;
+
+/**
+ * Whether `value` is a storable `extraEditableExtensions` string: at most
+ * `EXTRA_EXTENSIONS_MAX_LENGTH` characters of whitespace-separated
+ * extension tokens (the empty string is valid: no extras).
+ * @param value - the value to check.
+ * @returns whether the value is storable.
+ */
+function isValidExtensionList(value) {
+	if (typeof value !== 'string' || value.length > EXTRA_EXTENSIONS_MAX_LENGTH) return false;
+	return value.split(/\s+/).every((token) => token === '' || EXTENSION_TOKEN_RE.test(token));
+}
 
 /**
  * The per-key type table: whether `value` is legal for the known setting
@@ -248,6 +264,7 @@ function isValidSettingValue(key, value) {
 	if (key === 'indentMode') return INDENT_MODES.has(value);
 	if (key === 'indentWidth') return INDENT_WIDTHS.has(value);
 	if (key === 'rulerColumn') return typeof value === 'number' && Number.isInteger(value) && value >= RULER_COLUMN_MIN && value <= RULER_COLUMN_MAX;
+	if (key === 'extraEditableExtensions') return isValidExtensionList(value);
 	return typeof value === 'boolean';
 }
 

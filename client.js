@@ -113,9 +113,26 @@ window.__ModuleLoader__.load({
 			]);
 
 			/**
+			 * User-configured extensions (the `extraEditableExtensions` setting) accepted
+			 * on top of `EDITABLE_EXTENSIONS`. Replaced wholesale whenever the settings
+			 * cache changes; starts empty until the first settings read lands.
+			 */
+			let extraEditableExtensions = new Set();
+
+			/**
+			 * Replace the user-configured extra extensions.
+			 * @param {Iterable<string> | undefined} extensions - lowercase extensions
+			 * without the dot; `undefined` clears the extras.
+			 */
+			function setExtraEditableExtensions(extensions) {
+				extraEditableExtensions = new Set(extensions ?? []);
+			}
+
+			/**
 			 * Whether a file path looks editable: a conservative text allowlist, so
-			 * binary and unknown formats keep their shipped viewers. Dotfiles without a
-			 * second dot and known extensionless basenames are editable.
+			 * binary and unknown formats keep their shipped viewers, extended by the
+			 * user's `extraEditableExtensions` setting. Dotfiles without a second dot and
+			 * known extensionless basenames are editable.
 			 * @param {string} path - the address's decoded path.
 			 * @returns {boolean} whether the editor will open it.
 			 */
@@ -127,10 +144,11 @@ window.__ModuleLoader__.load({
 				if (EDITABLE_BASENAMES.has(lower)) return true;
 				const dot = lower.lastIndexOf('.');
 				if (dot <= 0) return true;
-				return EDITABLE_EXTENSIONS.has(lower.slice(dot + 1));
+				const extension = lower.slice(dot + 1);
+				return EDITABLE_EXTENSIONS.has(extension) || extraEditableExtensions.has(extension);
 			}
 
-			Object.assign(module.exports, { MAX_EDIT_CHARS, parseFileAddress, basenameOf, sessionAddressFor, isEditablePath });
+			Object.assign(module.exports, { MAX_EDIT_CHARS, parseFileAddress, basenameOf, sessionAddressFor, setExtraEditableExtensions, isEditablePath });
 			return module.exports;
 		})();
 
@@ -1698,6 +1716,9 @@ window.__ModuleLoader__.load({
 			 *   occurrences of the same content, excluding positions overlapping the
 			 *   selection (default `true`; delivered through the same `matchHighlight`
 			 *   component prop).
+			 * - `extraEditableExtensions` — file extensions the editor opens IN ADDITION
+			 *   to its built-in allowlist (default `''`). Stored as one canonical string:
+			 *   lowercase tokens without the dot, joined by single spaces (`'tf tfvars'`).
 			 *
 			 * `normalizeSettings` accepts the wire payload
 			 * `{ [name]: boolean | string | number }` (the Host reports only stored
@@ -1719,7 +1740,48 @@ window.__ModuleLoader__.load({
 			 */
 
 			/** Setting names this build knows (mirrors the Host validator's allow-list). */
-			const SETTINGS_KEYS = ['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight'];
+			const SETTINGS_KEYS = ['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight', 'extraEditableExtensions'];
+
+			/** One extension token of `extraEditableExtensions` (lowercase, no dot; mirrors the Host validator). */
+			const EXTENSION_TOKEN_RE = /^[a-z0-9][a-z0-9_+-]{0,31}$/;
+
+			/** Longest accepted `extraEditableExtensions` string (mirrors the Host validator). */
+			const EXTRA_EXTENSIONS_MAX_LENGTH = 4000;
+
+			/**
+			 * Parse the stored `extraEditableExtensions` string (canonical form: tokens
+			 * joined by single spaces) into its token list.
+			 * @param {any} value - the stored value.
+			 * @returns {string[] | undefined} the tokens (possibly empty), or `undefined`
+			 * when the value is not a string, too long, or carries an invalid token.
+			 */
+			function parseExtensionList(value) {
+				if (typeof value !== 'string' || value.length > EXTRA_EXTENSIONS_MAX_LENGTH) return undefined;
+				const tokens = value.split(/\s+/).filter((token) => token !== '');
+				return tokens.every((token) => EXTENSION_TOKEN_RE.test(token)) ? tokens : undefined;
+			}
+
+			/**
+			 * Normalize free-form user input (`".tf, *.tfvars HCL"`) into the canonical
+			 * stored string: separators are commas and whitespace, a leading `*.` or `.`
+			 * is dropped, tokens are lowercased and de-duplicated in first-seen order.
+			 * @param {string} input - what the user typed.
+			 * @returns {{ value: string } | { invalid: string[] }} the canonical string,
+			 * or the offending tokens when any token is not a plain extension.
+			 */
+			function normalizeExtensionInput(input) {
+				const tokens = [];
+				const invalid = [];
+				for (const raw of String(input).split(/[\s,]+/)) {
+					if (raw === '') continue;
+					const token = raw.replace(/^\*?\./, '').toLowerCase();
+					if (!EXTENSION_TOKEN_RE.test(token)) invalid.push(raw);
+					else if (!tokens.includes(token)) tokens.push(token);
+				}
+				if (invalid.length > 0) return { invalid };
+				const value = tokens.join(' ');
+				return value.length > EXTRA_EXTENSIONS_MAX_LENGTH ? { invalid: [`${value.slice(0, 20)}…`] } : { value };
+			}
 
 			/** The valid `indentMode` values (mirrors the Host validator's type table). */
 			const INDENT_MODES = ['auto', 'tabs', 'spaces'];
@@ -1745,6 +1807,7 @@ window.__ModuleLoader__.load({
 				if (key === 'indentMode') return INDENT_MODES.includes(value);
 				if (key === 'indentWidth') return INDENT_WIDTHS.includes(value);
 				if (key === 'rulerColumn') return typeof value === 'number' && Number.isInteger(value) && value >= RULER_COLUMN_MIN && value <= RULER_COLUMN_MAX;
+				if (key === 'extraEditableExtensions') return parseExtensionList(value) !== undefined;
 				return typeof value === 'boolean';
 			}
 
@@ -1768,7 +1831,8 @@ window.__ModuleLoader__.load({
 					showRuler: false,
 					rulerColumn: 80,
 					wordHighlight: true,
-					selectionHighlight: true
+					selectionHighlight: true,
+					extraEditableExtensions: ''
 				};
 			}
 
@@ -1817,7 +1881,7 @@ window.__ModuleLoader__.load({
 				return payload;
 			}
 
-			Object.assign(module.exports, { SETTINGS_KEYS, INDENT_MODES, INDENT_WIDTHS, RULER_COLUMN_MIN, RULER_COLUMN_MAX, isValidSettingValue, defaultSettings, normalizeSettings, buildSettingsWritePayload });
+			Object.assign(module.exports, { SETTINGS_KEYS, EXTENSION_TOKEN_RE, EXTRA_EXTENSIONS_MAX_LENGTH, parseExtensionList, normalizeExtensionInput, INDENT_MODES, INDENT_WIDTHS, RULER_COLUMN_MIN, RULER_COLUMN_MAX, isValidSettingValue, defaultSettings, normalizeSettings, buildSettingsWritePayload });
 			return module.exports;
 		})();
 
@@ -13402,6 +13466,7 @@ window.__ModuleLoader__.load({
 			const { extensionOf, resolveWordWrap } = wrapResolve;
 			const { KeymapSection } = keymapSection;
 			const { clampRulerColumnInput } = ruler;
+			const { normalizeExtensionInput } = settings;
 
 			/**
 			 * The settings center (0.11.0): the application-level singleton modal that
@@ -13878,6 +13943,100 @@ window.__ModuleLoader__.load({
 			}
 
 			/**
+			 * The file types section: one text field over the `extraEditableExtensions`
+			 * setting — extensions the editor opens in addition to its built-in
+			 * allowlist. Same draft/commit anatomy as the ruler column: typing only
+			 * records a draft; blur or Enter commits through `normalizeExtensionInput`.
+			 * Invalid tokens keep the draft and show an inline error without writing;
+			 * an unchanged canonical value reverts without writing.
+			 */
+			function FileTypesSection(props) {
+				const t = props.t;
+				const runtime = props.runtime;
+				const [busy, setBusy] = React.useState(false);
+				// { kind: 'write' | 'conflict' | 'invalid', message }
+				const [error, setError] = React.useState(null);
+				const [draft, setDraft] = React.useState(null);
+
+				const [, setSettingsTick] = React.useState(0);
+				React.useEffect(() => runtime.subscribeSettings(() => setSettingsTick((count) => count + 1)), [runtime]);
+
+				const stored = runtime.getSettings().extraEditableExtensions ?? '';
+
+				const commit = () => {
+					if (draft === null) return;
+					const result = normalizeExtensionInput(draft);
+					if ('invalid' in result) {
+						setError({ kind: 'invalid', message: result.invalid.join(', ') });
+						return;
+					}
+					if (result.value === stored) {
+						setDraft(null);
+						setError(null);
+						return;
+					}
+					setBusy(true);
+					setError(null);
+					runtime
+						.setSettings({ extraEditableExtensions: result.value })
+						.catch((writeError) => {
+							setError({
+								kind:
+									writeError !== null && typeof writeError === 'object' && writeError.conflict === true
+										? 'conflict'
+										: 'write',
+								message: messageOfError(writeError)
+							});
+						})
+						.finally(() => {
+							setBusy(false);
+							setDraft(null);
+						});
+				};
+
+				return h(
+					'div',
+					{ className: `${CLASS}-section` },
+					error !== null
+						? h(
+								'div',
+								{ key: 'error', className: `${CLASS}-error`, title: error.message },
+								error.kind === 'conflict'
+									? t('settings.conflict')
+									: error.kind === 'invalid'
+										? `${t('settings.extraExtensionsInvalid')}: ${error.message}`
+										: `${t('settings.writeFailed')}: ${error.message}`
+							)
+						: null,
+					h(
+						'div',
+						{ key: 'extraEditableExtensions', className: `${CLASS}-row` },
+						h(
+							'span',
+							{ className: `${CLASS}-label`, title: t('settings.extraExtensionsTitle') },
+							t('settings.extraExtensions')
+						),
+						h('input', {
+							className: `${CLASS}-text`,
+							type: 'text',
+							spellCheck: false,
+							placeholder: 'tf, tfvars, hcl',
+							value: draft === null ? stored.split(' ').filter(Boolean).join(', ') : draft,
+							disabled: busy,
+							'data-dsh-editor-extra-extensions': '',
+							style: { flex: '1 1 auto', minWidth: 0, marginLeft: 12 },
+							onChange: (event) => setDraft(event.target.value),
+							onBlur: commit,
+							onKeyDown: (event) => {
+								if (event.key === 'Enter') commit();
+							}
+						})
+					),
+					h('div', { key: 'extraEditableExtensions-note', className: `${CLASS}-note` }, t('settings.extraExtensionsNote'))
+				);
+			}
+
+			/**
 			 * The wrap section: the GLOBAL `wordWrap` row plus the opener file type's
 			 * three-state override row.
 			 *
@@ -14104,6 +14263,12 @@ window.__ModuleLoader__.load({
 					labelKey: 'settingsCenter.section.keymap',
 					order: 5,
 					render: (ctx) => h(KeymapSection, { key: 'keymap', runtime: ctx.runtime, t: ctx.t })
+				},
+				{
+					id: 'files',
+					labelKey: 'settingsCenter.section.files',
+					order: 6,
+					render: (ctx) => h(FileTypesSection, { key: 'files', runtime: ctx.runtime, t: ctx.t })
 				}
 			]);
 
@@ -16168,7 +16333,7 @@ window.__ModuleLoader__.load({
 		})();
 
 		/* src/client-entry.js (entry; inlined: require() is in scope here) */
-		const { MAX_EDIT_CHARS, basenameOf, isEditablePath, parseFileAddress, sessionAddressFor } = address;
+		const { MAX_EDIT_CHARS, basenameOf, isEditablePath, parseFileAddress, sessionAddressFor, setExtraEditableExtensions } = address;
 		const { deleteLines: deleteLinesOp, offsetOfLine } = lines;
 		const { globMatches } = ranking;
 		const { createDraftStore } = draftStore;
@@ -16177,7 +16342,7 @@ window.__ModuleLoader__.load({
 		const { createEditorComponents } = components;
 		const { SettingsDialog, SETTINGS_SECTION_REGISTRY } = settingsDialog;
 		const { KEYMAP_ACTIONS, comboOf, defaultKeymap, normalizeKeymap, completeKeymap, bindingsOfKeymap } = keymap;
-		const { buildSettingsWritePayload, defaultSettings, normalizeSettings } = settings;
+		const { buildSettingsWritePayload, defaultSettings, normalizeSettings, parseExtensionList } = settings;
 		const { createPrefsBus } = prefsBus;
 		const { createLogChannel } = debugLog;
 		const { createLogBuffer } = logBuffer;
@@ -16288,7 +16453,7 @@ window.__ModuleLoader__.load({
 		// `<git short SHA>.<UTC HHmm>` — or the fallback `yyyyMMdd.HHmm` when the
 		// git subprocess fails — and the settings center shows the pair. Under
 		// node --test the placeholder stays an inert literal.
-		const BUILD_STAMP = "77376e07";
+		const BUILD_STAMP = "524aee6d";
 		const STYLE_ID = 'dsh-editor-styles';
 
 		/* ---------------------------------------------------------- locale -- */
@@ -16421,6 +16586,11 @@ window.__ModuleLoader__.load({
 			'settingsCenter.section.indent': '缩进',
 			'settingsCenter.section.wrap': '换行',
 			'settingsCenter.section.keymap': '快捷键',
+			'settingsCenter.section.files': '文件类型',
+			'settings.extraExtensions': '额外可编辑的扩展名',
+			'settings.extraExtensionsTitle': '内置列表之外，也用编辑器打开这些扩展名的文件',
+			'settings.extraExtensionsNote': '用逗号或空格分隔，例如 tf, tfvars, hcl；可带或不带前导点。失焦或回车后生效。',
+			'settings.extraExtensionsInvalid': '这些不是有效的扩展名',
 			'settingsCenter.wordWrapGlobalNote': '未设置时按扩展名默认（md 系开）',
 			'settingsCenter.wrapOverrideLabel': '本类型换行',
 			'settingsCenter.wrapOverrideFollow': '跟随全局',
@@ -16560,6 +16730,11 @@ window.__ModuleLoader__.load({
 			'settingsCenter.section.indent': 'Indent',
 			'settingsCenter.section.wrap': 'Word wrap',
 			'settingsCenter.section.keymap': 'Shortcuts',
+			'settingsCenter.section.files': 'File types',
+			'settings.extraExtensions': 'Extra editable extensions',
+			'settings.extraExtensionsTitle': 'Open files with these extensions in the editor, in addition to the built-in list',
+			'settings.extraExtensionsNote': 'Separate with commas or spaces, e.g. tf, tfvars, hcl; a leading dot is optional. Applies on blur or Enter.',
+			'settings.extraExtensionsInvalid': 'Not valid extensions',
 			'settingsCenter.wordWrapGlobalNote': 'When unset, the per-extension default applies (md-like files wrap)',
 			'settingsCenter.wrapOverrideLabel': 'Word wrap for this type',
 			'settingsCenter.wrapOverrideFollow': 'Follow global',
@@ -17409,6 +17584,9 @@ window.__ModuleLoader__.load({
 		}
 
 		function notifySettingsListeners() {
+			// Keep the editability gate in step with the cache before any listener
+			// (e.g. a preview's edit button) re-renders against it.
+			setExtraEditableExtensions(parseExtensionList(settingsState.settings.extraEditableExtensions));
 			for (const listener of [...settingsState.listeners]) {
 				try {
 					listener();

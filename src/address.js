@@ -101,9 +101,26 @@ const EDITABLE_BASENAMES = new Set([
 ]);
 
 /**
+ * User-configured extensions (the `extraEditableExtensions` setting) accepted
+ * on top of `EDITABLE_EXTENSIONS`. Replaced wholesale whenever the settings
+ * cache changes; starts empty until the first settings read lands.
+ */
+let extraEditableExtensions = new Set();
+
+/**
+ * Replace the user-configured extra extensions.
+ * @param {Iterable<string> | undefined} extensions - lowercase extensions
+ * without the dot; `undefined` clears the extras.
+ */
+export function setExtraEditableExtensions(extensions) {
+	extraEditableExtensions = new Set(extensions ?? []);
+}
+
+/**
  * Whether a file path looks editable: a conservative text allowlist, so
- * binary and unknown formats keep their shipped viewers. Dotfiles without a
- * second dot and known extensionless basenames are editable.
+ * binary and unknown formats keep their shipped viewers, extended by the
+ * user's `extraEditableExtensions` setting. Dotfiles without a second dot and
+ * known extensionless basenames are editable.
  * @param {string} path - the address's decoded path.
  * @returns {boolean} whether the editor will open it.
  */
@@ -115,5 +132,6 @@ export function isEditablePath(path) {
 	if (EDITABLE_BASENAMES.has(lower)) return true;
 	const dot = lower.lastIndexOf('.');
 	if (dot <= 0) return true;
-	return EDITABLE_EXTENSIONS.has(lower.slice(dot + 1));
+	const extension = lower.slice(dot + 1);
+	return EDITABLE_EXTENSIONS.has(extension) || extraEditableExtensions.has(extension);
 }

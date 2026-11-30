@@ -55,6 +55,9 @@
  *   occurrences of the same content, excluding positions overlapping the
  *   selection (default `true`; delivered through the same `matchHighlight`
  *   component prop).
+ * - `extraEditableExtensions` — file extensions the editor opens IN ADDITION
+ *   to its built-in allowlist (default `''`). Stored as one canonical string:
+ *   lowercase tokens without the dot, joined by single spaces (`'tf tfvars'`).
  *
  * `normalizeSettings` accepts the wire payload
  * `{ [name]: boolean | string | number }` (the Host reports only stored
@@ -76,7 +79,48 @@
  */
 
 /** Setting names this build knows (mirrors the Host validator's allow-list). */
-export const SETTINGS_KEYS = ['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight'];
+export const SETTINGS_KEYS = ['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight', 'extraEditableExtensions'];
+
+/** One extension token of `extraEditableExtensions` (lowercase, no dot; mirrors the Host validator). */
+export const EXTENSION_TOKEN_RE = /^[a-z0-9][a-z0-9_+-]{0,31}$/;
+
+/** Longest accepted `extraEditableExtensions` string (mirrors the Host validator). */
+export const EXTRA_EXTENSIONS_MAX_LENGTH = 4000;
+
+/**
+ * Parse the stored `extraEditableExtensions` string (canonical form: tokens
+ * joined by single spaces) into its token list.
+ * @param {any} value - the stored value.
+ * @returns {string[] | undefined} the tokens (possibly empty), or `undefined`
+ * when the value is not a string, too long, or carries an invalid token.
+ */
+export function parseExtensionList(value) {
+	if (typeof value !== 'string' || value.length > EXTRA_EXTENSIONS_MAX_LENGTH) return undefined;
+	const tokens = value.split(/\s+/).filter((token) => token !== '');
+	return tokens.every((token) => EXTENSION_TOKEN_RE.test(token)) ? tokens : undefined;
+}
+
+/**
+ * Normalize free-form user input (`".tf, *.tfvars HCL"`) into the canonical
+ * stored string: separators are commas and whitespace, a leading `*.` or `.`
+ * is dropped, tokens are lowercased and de-duplicated in first-seen order.
+ * @param {string} input - what the user typed.
+ * @returns {{ value: string } | { invalid: string[] }} the canonical string,
+ * or the offending tokens when any token is not a plain extension.
+ */
+export function normalizeExtensionInput(input) {
+	const tokens = [];
+	const invalid = [];
+	for (const raw of String(input).split(/[\s,]+/)) {
+		if (raw === '') continue;
+		const token = raw.replace(/^\*?\./, '').toLowerCase();
+		if (!EXTENSION_TOKEN_RE.test(token)) invalid.push(raw);
+		else if (!tokens.includes(token)) tokens.push(token);
+	}
+	if (invalid.length > 0) return { invalid };
+	const value = tokens.join(' ');
+	return value.length > EXTRA_EXTENSIONS_MAX_LENGTH ? { invalid: [`${value.slice(0, 20)}…`] } : { value };
+}
 
 /** The valid `indentMode` values (mirrors the Host validator's type table). */
 export const INDENT_MODES = ['auto', 'tabs', 'spaces'];
@@ -102,6 +146,7 @@ export function isValidSettingValue(key, value) {
 	if (key === 'indentMode') return INDENT_MODES.includes(value);
 	if (key === 'indentWidth') return INDENT_WIDTHS.includes(value);
 	if (key === 'rulerColumn') return typeof value === 'number' && Number.isInteger(value) && value >= RULER_COLUMN_MIN && value <= RULER_COLUMN_MAX;
+	if (key === 'extraEditableExtensions') return parseExtensionList(value) !== undefined;
 	return typeof value === 'boolean';
 }
 
@@ -125,7 +170,8 @@ export function defaultSettings() {
 		showRuler: false,
 		rulerColumn: 80,
 		wordHighlight: true,
-		selectionHighlight: true
+		selectionHighlight: true,
+		extraEditableExtensions: ''
 	};
 }
 

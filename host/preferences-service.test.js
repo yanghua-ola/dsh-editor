@@ -1245,3 +1245,14 @@ test('the host entry exposes the wrap_overrides endpoints over the wire (marker 
   assert.match(source, /method:\s*'getWrapOverrides'/);
   assert.match(source, /method:\s*'setWrapOverrides'/);
 });
+
+test('setSettings stores extraEditableExtensions and rejects malformed lists', async () => {
+  const kv = fakeKv();
+  const { service } = makeService(kv);
+  await service.setSettings({ extraEditableExtensions: 'tf tfvars hcl' });
+  const { settings } = await service.getSettings();
+  assert.deepEqual(settings, { extraEditableExtensions: 'tf tfvars hcl' });
+  for (const bad of [{ extraEditableExtensions: 'TF' }, { extraEditableExtensions: 'a/b' }, { extraEditableExtensions: ['tf'] }, { extraEditableExtensions: 'x'.repeat(4001) }]) {
+    await assert.rejects(service.setSettings(bad), /settings\/invalid/);
+  }
+});
