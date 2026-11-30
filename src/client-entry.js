@@ -65,7 +65,7 @@
  * see the settings-dialog section below).
  */
 
-import { MAX_EDIT_CHARS, basenameOf, isEditablePath, parseFileAddress, sessionAddressFor } from './address.js';
+import { MAX_EDIT_CHARS, basenameOf, isEditablePath, parseFileAddress, sessionAddressFor, setExtraEditableExtensions } from './address.js';
 import { deleteLines as deleteLinesOp, offsetOfLine } from './lines.js';
 import { globMatches } from './ranking.js';
 import { createDraftStore } from './draft-store.js';
@@ -77,7 +77,7 @@ import { createEditorComponents } from './components.js';
 // application-level host that renders it (the status-bar gear opens it).
 import { SettingsDialog, SETTINGS_SECTION_REGISTRY } from './settings-dialog.js';
 import { KEYMAP_ACTIONS, comboOf, defaultKeymap, normalizeKeymap, completeKeymap, bindingsOfKeymap } from './keymap.js';
-import { buildSettingsWritePayload, defaultSettings, normalizeSettings } from './settings.js';
+import { buildSettingsWritePayload, defaultSettings, normalizeSettings, parseExtensionList } from './settings.js';
 import { createPrefsBus } from './prefs-bus.js';
 import { createLogChannel } from './debug-log.js';
 import { createLogBuffer } from './log-buffer.js';
@@ -250,6 +250,11 @@ const zh = {
 	'settingsCenter.section.indent': '缩进',
 	'settingsCenter.section.wrap': '换行',
 	'settingsCenter.section.keymap': '快捷键',
+	'settingsCenter.section.files': '文件类型',
+	'settings.extraExtensions': '额外可编辑的扩展名',
+	'settings.extraExtensionsTitle': '内置列表之外，也用编辑器打开这些扩展名的文件',
+	'settings.extraExtensionsNote': '用逗号或空格分隔，例如 tf, tfvars, hcl；可带或不带前导点。失焦或回车后生效。',
+	'settings.extraExtensionsInvalid': '这些不是有效的扩展名',
 	'settingsCenter.wordWrapGlobalNote': '未设置时按扩展名默认（md 系开）',
 	'settingsCenter.wrapOverrideLabel': '本类型换行',
 	'settingsCenter.wrapOverrideFollow': '跟随全局',
@@ -389,6 +394,11 @@ const en = {
 	'settingsCenter.section.indent': 'Indent',
 	'settingsCenter.section.wrap': 'Word wrap',
 	'settingsCenter.section.keymap': 'Shortcuts',
+	'settingsCenter.section.files': 'File types',
+	'settings.extraExtensions': 'Extra editable extensions',
+	'settings.extraExtensionsTitle': 'Open files with these extensions in the editor, in addition to the built-in list',
+	'settings.extraExtensionsNote': 'Separate with commas or spaces, e.g. tf, tfvars, hcl; a leading dot is optional. Applies on blur or Enter.',
+	'settings.extraExtensionsInvalid': 'Not valid extensions',
 	'settingsCenter.wordWrapGlobalNote': 'When unset, the per-extension default applies (md-like files wrap)',
 	'settingsCenter.wrapOverrideLabel': 'Word wrap for this type',
 	'settingsCenter.wrapOverrideFollow': 'Follow global',
@@ -1238,6 +1248,9 @@ function subscribeSettings(listener) {
 }
 
 function notifySettingsListeners() {
+	// Keep the editability gate in step with the cache before any listener
+	// (e.g. a preview's edit button) re-renders against it.
+	setExtraEditableExtensions(parseExtensionList(settingsState.settings.extraEditableExtensions));
 	for (const listener of [...settingsState.listeners]) {
 		try {
 			listener();

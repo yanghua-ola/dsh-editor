@@ -18,11 +18,12 @@ test('defaultSettings: behavior opt-ins off, presentation defaults on', () => {
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
 });
 
 test('SETTINGS_KEYS carries exactly the known setting names', () => {
-  assert.deepEqual([...SETTINGS_KEYS], ['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight']);
+  assert.deepEqual([...SETTINGS_KEYS], ['autoReloadClean', 'highlightActiveLine', 'showLineNumbers', 'scrollBeyondLastLine', 'wordWrap', 'showWhitespaceSpaces', 'showWhitespaceTabs', 'showWhitespaceNewlines', 'indentMode', 'indentWidth', 'showRuler', 'rulerColumn', 'wordHighlight', 'selectionHighlight', 'extraEditableExtensions']);
 });
 
 test('normalizeSettings rejects non-object payloads (defaults stay authoritative)', () => {
@@ -47,6 +48,7 @@ test('normalizeSettings merges the payload over the defaults', () => {
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
   assert.deepEqual(normalizeSettings({ autoReloadClean: true }), {
     autoReloadClean: true,
@@ -63,6 +65,7 @@ test('normalizeSettings merges the payload over the defaults', () => {
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
   assert.deepEqual(normalizeSettings({ highlightActiveLine: false }), {
     autoReloadClean: false,
@@ -79,6 +82,7 @@ test('normalizeSettings merges the payload over the defaults', () => {
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
   assert.deepEqual(normalizeSettings({ showLineNumbers: false }), {
     autoReloadClean: false,
@@ -95,6 +99,7 @@ test('normalizeSettings merges the payload over the defaults', () => {
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
   assert.deepEqual(normalizeSettings({ scrollBeyondLastLine: false }), {
     autoReloadClean: false,
@@ -111,6 +116,7 @@ test('normalizeSettings merges the payload over the defaults', () => {
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
   assert.deepEqual(normalizeSettings({ autoReloadClean: true, highlightActiveLine: false, showLineNumbers: false }), {
     autoReloadClean: true,
@@ -127,6 +133,7 @@ test('normalizeSettings merges the payload over the defaults', () => {
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
 });
 
@@ -146,6 +153,7 @@ test('normalizeSettings ignores unknown keys (forward-compat with newer hosts)',
     rulerColumn: 80,
     wordHighlight: true,
     selectionHighlight: true,
+    extraEditableExtensions: ''
   });
 });
 

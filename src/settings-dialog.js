@@ -70,6 +70,7 @@ const h = React.createElement;
 import { extensionOf, resolveWordWrap } from './wrap-resolve.js';
 import { KeymapSection } from './keymap-section.js';
 import { clampRulerColumnInput } from './ruler.js';
+import { normalizeExtensionInput } from './settings.js';
 
 /** CSS class prefix: the `dsh-editor-settings-dialog-*` rule group. */
 const CLASS = 'dsh-editor-settings-dialog';
@@ -476,6 +477,100 @@ function RulerPositionSection(props) {
 }
 
 /**
+ * The file types section: one text field over the `extraEditableExtensions`
+ * setting — extensions the editor opens in addition to its built-in
+ * allowlist. Same draft/commit anatomy as the ruler column: typing only
+ * records a draft; blur or Enter commits through `normalizeExtensionInput`.
+ * Invalid tokens keep the draft and show an inline error without writing;
+ * an unchanged canonical value reverts without writing.
+ */
+function FileTypesSection(props) {
+	const t = props.t;
+	const runtime = props.runtime;
+	const [busy, setBusy] = React.useState(false);
+	// { kind: 'write' | 'conflict' | 'invalid', message }
+	const [error, setError] = React.useState(null);
+	const [draft, setDraft] = React.useState(null);
+
+	const [, setSettingsTick] = React.useState(0);
+	React.useEffect(() => runtime.subscribeSettings(() => setSettingsTick((count) => count + 1)), [runtime]);
+
+	const stored = runtime.getSettings().extraEditableExtensions ?? '';
+
+	const commit = () => {
+		if (draft === null) return;
+		const result = normalizeExtensionInput(draft);
+		if ('invalid' in result) {
+			setError({ kind: 'invalid', message: result.invalid.join(', ') });
+			return;
+		}
+		if (result.value === stored) {
+			setDraft(null);
+			setError(null);
+			return;
+		}
+		setBusy(true);
+		setError(null);
+		runtime
+			.setSettings({ extraEditableExtensions: result.value })
+			.catch((writeError) => {
+				setError({
+					kind:
+						writeError !== null && typeof writeError === 'object' && writeError.conflict === true
+							? 'conflict'
+							: 'write',
+					message: messageOfError(writeError)
+				});
+			})
+			.finally(() => {
+				setBusy(false);
+				setDraft(null);
+			});
+	};
+
+	return h(
+		'div',
+		{ className: `${CLASS}-section` },
+		error !== null
+			? h(
+					'div',
+					{ key: 'error', className: `${CLASS}-error`, title: error.message },
+					error.kind === 'conflict'
+						? t('settings.conflict')
+						: error.kind === 'invalid'
+							? `${t('settings.extraExtensionsInvalid')}: ${error.message}`
+							: `${t('settings.writeFailed')}: ${error.message}`
+				)
+			: null,
+		h(
+			'div',
+			{ key: 'extraEditableExtensions', className: `${CLASS}-row` },
+			h(
+				'span',
+				{ className: `${CLASS}-label`, title: t('settings.extraExtensionsTitle') },
+				t('settings.extraExtensions')
+			),
+			h('input', {
+				className: `${CLASS}-text`,
+				type: 'text',
+				spellCheck: false,
+				placeholder: 'tf, tfvars, hcl',
+				value: draft === null ? stored.split(' ').filter(Boolean).join(', ') : draft,
+				disabled: busy,
+				'data-dsh-editor-extra-extensions': '',
+				style: { flex: '1 1 auto', minWidth: 0, marginLeft: 12 },
+				onChange: (event) => setDraft(event.target.value),
+				onBlur: commit,
+				onKeyDown: (event) => {
+					if (event.key === 'Enter') commit();
+				}
+			})
+		),
+		h('div', { key: 'extraEditableExtensions-note', className: `${CLASS}-note` }, t('settings.extraExtensionsNote'))
+	);
+}
+
+/**
  * The wrap section: the GLOBAL `wordWrap` row plus the opener file type's
  * three-state override row.
  *
@@ -702,6 +797,12 @@ export const SETTINGS_SECTION_REGISTRY = Object.freeze([
 		labelKey: 'settingsCenter.section.keymap',
 		order: 5,
 		render: (ctx) => h(KeymapSection, { key: 'keymap', runtime: ctx.runtime, t: ctx.t })
+	},
+	{
+		id: 'files',
+		labelKey: 'settingsCenter.section.files',
+		order: 6,
+		render: (ctx) => h(FileTypesSection, { key: 'files', runtime: ctx.runtime, t: ctx.t })
 	}
 ]);
 

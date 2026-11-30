@@ -1,5 +1,11 @@
 # @dybai/dsh-editor
 
+> **Fork note ([yanghua-ola/dsh-editor](https://github.com/yanghua-ola/dsh-editor)).** Adds a configurable
+> list of extra editable file types: Settings center (status-bar gear) → **File types** → *Extra editable
+> extensions*, e.g. `tf, tfvars, hcl`. The list extends the built-in allowlist, is stored in Host storage
+> with the other editor settings (setting key `extraEditableExtensions`), and survives plugin updates.
+> Install: `github:yanghua-ola/dsh-editor#<commit>`.
+
 **@dybai/dsh-editor** 让 DeepSeek Harness（DSH）工作区里的文本文件可以直接在对话旁就地编辑、保存（`Ctrl+S`）。DSH 原本只能只读预览工作区文件，想改就得跳出对话换外部工具；本插件补上「改文件」这一环：打开即编辑、保存写回磁盘，外部修改和误删都有保护。
 
 它同时是可扩展的**编辑器框架**：工具栏、状态栏、编辑模式、键位等全部开放给第三方插件，契约见 [docs/contracts.md](docs/contracts.md)。
